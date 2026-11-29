@@ -14,6 +14,8 @@
 #import <mach-o/dyld.h>
 #include <string.h>
 
+void HadesPadInstall(void);   // HadesPad.m: tay cầm ảo
+
 #define HLOG(fmt, ...) NSLog(@"[HadesStub] " fmt, ##__VA_ARGS__)
 
 typedef struct { double x, y, w, h; } HRect;
@@ -122,6 +124,7 @@ static void HadesForceLandscapeSetup(void) {
 __attribute__((constructor))
 static void iPASTOREInit(void) {
     HLOG(@"iPASTORENetflixHades loaded (LiveContainer build)");
+    HadesPadInstall();
     HadesForceLandscapeSetup();
     // Sideload thường: game là image 0. LiveContainer: image 0 là LiveContainer,
     // game được dlopen sau -> tìm image chứa Game.iOS.Netflix thay vì lấy image 0.

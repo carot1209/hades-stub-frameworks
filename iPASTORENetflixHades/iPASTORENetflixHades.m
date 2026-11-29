@@ -13,6 +13,8 @@
 #import <objc/message.h>
 #import <mach-o/dyld.h>
 
+void HadesPadInstall(void);   // HadesPad.m: tay cầm ảo
+
 #define HLOG(fmt, ...) NSLog(@"[HadesStub] " fmt, ##__VA_ARGS__)
 
 typedef struct { double x, y, w, h; } HRect;
@@ -56,6 +58,7 @@ static id HadesWindowGetter(id self, SEL _cmd) {
 __attribute__((constructor))
 static void iPASTOREInit(void) {
     HLOG(@"iPASTORENetflixHades loaded (window fix build)");
+    HadesPadInstall();
     const char *mainImage = _dyld_get_image_name(0);
     SEL dfl = sel_registerName("application:didFinishLaunchingWithOptions:");
     unsigned int n = 0;

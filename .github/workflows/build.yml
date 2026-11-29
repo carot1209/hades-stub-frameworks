@@ -82,9 +82,12 @@ jobs:
           -fobjc-arc \
           -dynamiclib \
           -framework Foundation \
+          -framework UIKit \
+          -framework QuartzCore \
           -install_name @executable_path/Frameworks/iPASTORENetflixHades.dylib \
           -o build/iPASTORENetflixHades.dylib \
-          iPASTORENetflixHades/iPASTORENetflixHades.m
+          iPASTORENetflixHades/iPASTORENetflixHades.m \
+          iPASTORENetflixHades/HadesPad.m
         cp build/iPASTORENetflixHades.dylib output/iPASTORENetflixHades.dylib
 
     - name: Build iPASTORENetflixHades.dylib (LiveContainer)
@@ -98,9 +101,12 @@ jobs:
           -fobjc-arc \
           -dynamiclib \
           -framework Foundation \
+          -framework UIKit \
+          -framework QuartzCore \
           -install_name @executable_path/Frameworks/iPASTORENetflixHades.dylib \
           -o build/lc/iPASTORENetflixHades.dylib \
-          iPASTORENetflixHades/iPASTORENetflixHades_LC.m
+          iPASTORENetflixHades/iPASTORENetflixHades_LC.m \
+          iPASTORENetflixHades/HadesPad.m
         cp build/lc/iPASTORENetflixHades.dylib output/LiveContainer/iPASTORENetflixHades.dylib
 
     - name: Verify binaries
