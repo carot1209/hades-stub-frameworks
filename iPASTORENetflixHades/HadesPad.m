@@ -126,6 +126,26 @@ HP_SAFE_FORWARD
 @end
 
 static HPController *gPad = nil;
+
+// Cài đặt (lưu NSUserDefaults "HadesPadSettings")
+static float gBtnScale   = 1.0f;   // Cỡ nút
+static float gBtnAlpha   = 0.75f;  // Độ đậm nút
+static float gDeadZone   = 0.12f;  // Vùng chết cần analog
+static BOOL  gFloatStick = YES;    // Cần trái nổi (MOBA)
+static BOOL  gHaptic     = YES;    // Rung khi bấm
+static void HPLoadSettings(void) {
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadSettings"];
+    if (![d isKindOfClass:NSDictionary.class]) return;
+    if (d[@"scale"])  gBtnScale   = [d[@"scale"] floatValue];
+    if (d[@"alpha"])  gBtnAlpha   = [d[@"alpha"] floatValue];
+    if (d[@"dead"])   gDeadZone   = [d[@"dead"] floatValue];
+    if (d[@"float"])  gFloatStick = [d[@"float"] boolValue];
+    if (d[@"haptic"]) gHaptic     = [d[@"haptic"] boolValue];
+}
+static void HPSaveSettings(void) {
+    [[NSUserDefaults standardUserDefaults] setObject:@{ @"scale": @(gBtnScale), @"alpha": @(gBtnAlpha), @"dead": @(gDeadZone),
+                                                        @"float": @(gFloatStick), @"haptic": @(gHaptic) } forKey:@"HadesPadSettings"];
+}
 static BOOL gPadOn = NO;
 static IMP gOrigControllers = NULL;
 static IMP gOrigCurrent = NULL;
@@ -178,6 +198,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 - (void)endTouch;
 - (void)updateStickWithTouch:(UITouch *)t;
 - (void)resetStick;
+- (void)applyStyle;
 @end
 
 @implementation HPControl {
@@ -216,7 +237,16 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     self.layer.borderColor = editing ? UIColor.whiteColor.CGColor : [self.baseColor colorWithAlphaComponent:0.85].CGColor;
     self.layer.borderWidth = editing ? 3 : 2;
 }
-- (void)setPressedVisual:(BOOL)p { self.alpha = p ? 1.0 : 0.85; CGAffineTransform t = { p ? 0.92 : 1.0, 0, 0, p ? 0.92 : 1.0, 0, 0 }; self.transform = t; }  // tránh link CoreGraphics
+- (void)setPressedVisual:(BOOL)p {
+    self.alpha = p ? MIN(1.0, gBtnAlpha + 0.25) : gBtnAlpha;
+    CGFloat k = gBtnScale * (p ? 0.92 : 1.0);
+    CGAffineTransform t = { k, 0, 0, k, 0, 0 }; self.transform = t;   // tránh link CoreGraphics
+    if (p && gHaptic) {
+        static UIImpactFeedbackGenerator *gen; if (!gen) gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [gen impactOccurred];
+    }
+}
+- (void)applyStyle { [self setPressedVisual:NO]; }
 
 - (void)updateStickWithTouch:(UITouch *)t {
     CGPoint p = [t locationInView:self];
@@ -226,8 +256,8 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     if (d > r) { dx = dx / d * r; dy = dy / d * r; }
     self.knob.center = CGPointMake(r + dx, r + dy);
     float x = dx / r, y = -dy / r;
-    if (fabsf(x) < 0.12f) x = 0;            // dead zone
-    if (fabsf(y) < 0.12f) y = 0;
+    if (fabsf(x) < gDeadZone) x = 0;        // vùng chết
+    if (fabsf(y) < gDeadZone) y = 0;
     [self.stick setX:x y:y];
 }
 - (void)resetStick { self.knob.center = CGPointMake(self.bounds.size.width / 2, self.bounds.size.height / 2); [self.stick setX:0 y:0]; }
@@ -265,7 +295,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     UITouch *_active;
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e {
-    if (_active || !self.stick) return;
+    if (_active || !self.stick || !gFloatStick) return;
     _active = touches.anyObject;
     CGPoint p = [_active locationInView:self.stick.superview];
     self.stick.center = p;
@@ -279,7 +309,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     if (!_active || ![touches containsObject:_active]) return;
     _active = nil;
     [self.stick resetStick];
-    [UIView animateWithDuration:0.12 animations:^{ self.stick.center = self.restCenter; self.stick.alpha = 0.55; }];
+    [UIView animateWithDuration:0.12 animations:^{ self.stick.center = self.restCenter; self.stick.alpha = gBtnAlpha; }];
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e { [self finish:touches]; }
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e { [self finish:touches]; }
@@ -290,6 +320,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 @property (nonatomic, weak) UIView *toggleButton;
 @property (nonatomic, weak) UIView *padLayer;
 @property (nonatomic, weak) UIView *editBar;
+@property (nonatomic, weak) UIView *panel;
 @end
 @implementation HPWindow
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -297,6 +328,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     if (!v) return nil;
     if (self.toggleButton && [v isDescendantOfView:self.toggleButton]) return v;
     if (self.editBar && !self.editBar.hidden && [v isDescendantOfView:self.editBar]) return v;
+    if (self.panel && !self.panel.hidden && [v isDescendantOfView:self.panel]) return v;
     if (gPadOn) return v;          // BẬT: nuốt hết (kể cả nền trống) -> game không nhận chạm
     return nil;                    // TẮT: cho chạm xuyên xuống game
 }
@@ -323,6 +355,8 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 @property (nonatomic, strong) UIView *editBar;
 @property (nonatomic, strong) NSMutableArray<HPControl *> *controls;
 @property (nonatomic, strong) HPFloatZone *floatZone;
+@property (nonatomic, strong) UIView *settingsPanel;
+@property (nonatomic, weak) UISwitch *swShow;
 @property (nonatomic, weak) HPControl *leftStick;
 @property (nonatomic) BOOL editing;
 @end
@@ -384,15 +418,20 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadLayout2"];
     return [d isKindOfClass:NSDictionary.class] ? d : @{};
 }
+- (CGSize)screenSize {
+    CGSize S = self.window.windowScene.coordinateSpace.bounds.size;
+    if (S.width < 100 || S.height < 100) S = UIScreen.mainScreen.bounds.size;
+    if (S.height > S.width) S = CGSizeMake(S.height, S.width);   // Hades luôn nằm ngang
+    return S;
+}
 - (void)applyLayout {
-    // Luôn lấy kích thước thật của view gốc (window) — lúc mới tạo window, bounds có thể = 0
+    // Không tin bounds của view (lúc mới tạo có thể = 0): ép khung theo kích thước màn hình ngang
+    CGSize S = [self screenSize];
+    CGRect full = CGRectMake(0, 0, S.width, S.height);
     UIView *root = self.padLayer.superview;
-    CGSize S = root.bounds.size;
-    if (S.width < 100 || S.height < 100) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self applyLayout]; });
-        return;
-    }
-    self.padLayer.frame = root.bounds;
+    if (self.window.bounds.size.width < 100) self.window.frame = full;
+    root.frame = full;
+    self.padLayer.frame = full;
     NSDictionary *saved = [self savedLayout];
     for (HPControl *c in self.controls) {
         CGPoint rel = c.defaultCenter;
@@ -412,11 +451,12 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     self.toggle.center = CGPointMake(trel.x * S.width, trel.y * S.height);
     self.editBar.center = CGPointMake(S.width / 2, 28);
     self.floatZone.frame = CGRectMake(0, 0, S.width * 0.5, S.height);
-    if (self.leftStick) { self.floatZone.restCenter = self.leftStick.center; self.leftStick.alpha = 0.55; }
+    if (self.leftStick) self.floatZone.restCenter = self.leftStick.center;
+    for (HPControl *c in self.controls) [c applyStyle];
     PLOG(@"layout applied %.0fx%.0f", S.width, S.height);
 }
 - (void)saveLayout {
-    CGSize S = self.padLayer.superview.bounds.size;
+    CGSize S = [self screenSize];
     if (S.width < 100 || S.height < 100) return;
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     for (HPControl *c in self.controls) d[c.ident] = @[@(c.center.x / S.width), @(c.center.y / S.height)];
@@ -438,8 +478,8 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 }
 - (void)toggleLong:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
-    if (!gPadOn) [self setPadVisible:YES];
-    [self setEditing:!self.editing];
+    if (self.editing) { [self setEditing:NO]; return; }
+    [self showSettings:self.settingsPanel ? self.settingsPanel.hidden : YES];
 }
 - (void)toggleDrag:(UIPanGestureRecognizer *)g {
     if (!self.editing) return;
@@ -452,7 +492,6 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     for (HPControl *c in self.controls) c.editing = editing;
     self.editBar.hidden = !editing;
     self.floatZone.userInteractionEnabled = !editing;
-    if (self.leftStick) self.leftStick.alpha = editing ? 1.0 : 0.55;
     if (!editing) { [self saveLayout]; self.floatZone.restCenter = self.leftStick.center; }
 }
 - (void)resetTapped {
@@ -460,6 +499,79 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     [self applyLayout];
 }
 - (void)doneTapped { [self setEditing:NO]; }
+
+
+// ═══════════════════════════ Bảng cài đặt ═══════════════════════════
+- (UISwitch *)panelSwitch:(NSString *)title on:(BOOL)on y:(CGFloat *)y action:(SEL)a {
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(16, *y, 220, 30)];
+    l.text = title; l.textColor = UIColor.whiteColor; l.font = [UIFont systemFontOfSize:15];
+    [self.settingsPanel addSubview:l];
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.onTintColor = HPRGB(96, 187, 70);
+    sw.on = on; sw.frame = CGRectMake(self.settingsPanel.bounds.size.width - 70, *y, 51, 31);
+    [sw addTarget:self action:a forControlEvents:UIControlEventValueChanged];
+    [self.settingsPanel addSubview:sw];
+    *y += 40;
+    return sw;
+}
+- (UISlider *)panelSlider:(NSString *)title value:(float)v min:(float)mn max:(float)mx y:(CGFloat *)y action:(SEL)a {
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(16, *y, 140, 30)];
+    l.text = title; l.textColor = UIColor.whiteColor; l.font = [UIFont systemFontOfSize:15];
+    [self.settingsPanel addSubview:l];
+    UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(150, *y, self.settingsPanel.bounds.size.width - 166, 30)];
+    sl.minimumValue = mn; sl.maximumValue = mx; sl.value = v;
+    [sl addTarget:self action:a forControlEvents:UIControlEventValueChanged];
+    [self.settingsPanel addSubview:sl];
+    *y += 40;
+    return sl;
+}
+- (void)buildSettingsPanel {
+    UIView *root = self.padLayer.superview;
+    self.settingsPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 380, 372)];
+    self.settingsPanel.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.93];
+    self.settingsPanel.layer.cornerRadius = 14;
+    self.settingsPanel.hidden = YES;
+    [root addSubview:self.settingsPanel];
+    CGFloat y = 12;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(16, y, 300, 26)];
+    t.text = @"Tay cầm ảo"; t.textColor = UIColor.whiteColor; t.font = [UIFont boldSystemFontOfSize:18];
+    [self.settingsPanel addSubview:t];
+    y += 36;
+    self.swShow  = [self panelSwitch:@"Hiện tay cầm ảo" on:gPadOn y:&y action:@selector(swShowChanged:)];
+    [self panelSlider:@"Cỡ nút"        value:gBtnScale min:0.6 max:1.5  y:&y action:@selector(slScale:)];
+    [self panelSlider:@"Độ đậm nút"    value:gBtnAlpha min:0.15 max:1.0 y:&y action:@selector(slAlpha:)];
+    [self panelSlider:@"Vùng chết cần" value:gDeadZone min:0.0 max:0.4  y:&y action:@selector(slDead:)];
+    [self panelSwitch:@"Cần trái nổi (kiểu MOBA)" on:gFloatStick y:&y action:@selector(swFloat:)];
+    [self panelSwitch:@"Rung khi bấm" on:gHaptic y:&y action:@selector(swHaptic:)];
+    y += 4;
+    CGFloat w = (self.settingsPanel.bounds.size.width - 16 * 2 - 10 * 2) / 3;
+    UIButton *b1 = [self barButton:@"Chỉnh bố cục" action:@selector(panelEdit)];
+    UIButton *b2 = [self barButton:@"Đặt lại" action:@selector(resetTapped)];
+    UIButton *b3 = [self barButton:@"Đóng" action:@selector(panelClose)];
+    b1.frame = CGRectMake(16, y, w, 38); b2.frame = CGRectMake(16 + w + 10, y, w, 38); b3.frame = CGRectMake(16 + 2 * (w + 10), y, w, 38);
+    for (UIButton *b in @[b1, b2, b3]) { b.backgroundColor = [UIColor colorWithWhite:0.25 alpha:1]; [self.settingsPanel addSubview:b]; }
+    y += 48;
+    UILabel *h = [[UILabel alloc] initWithFrame:CGRectMake(16, y, self.settingsPanel.bounds.size.width - 32, 34)];
+    h.text = @"Chạm PAD: bật/tắt. Giữ PAD: mở bảng này. Chỉnh bố cục: kéo từng nút rồi bấm Xong.";
+    h.numberOfLines = 2; h.textColor = [UIColor colorWithWhite:0.7 alpha:1]; h.font = [UIFont systemFontOfSize:11];
+    [self.settingsPanel addSubview:h];
+}
+- (void)showSettings:(BOOL)show {
+    if (!self.settingsPanel) { [self buildSettingsPanel]; self.window.panel = self.settingsPanel; }
+    CGSize S = [self screenSize];
+    self.settingsPanel.center = CGPointMake(S.width / 2, S.height / 2);
+    self.swShow.on = gPadOn;
+    self.settingsPanel.hidden = !show;
+    if (show) [self.settingsPanel.superview bringSubviewToFront:self.settingsPanel];
+}
+- (void)swShowChanged:(UISwitch *)sw { [self setPadVisible:sw.on]; }
+- (void)slScale:(UISlider *)s { gBtnScale = s.value; for (HPControl *c in self.controls) [c applyStyle]; HPSaveSettings(); }
+- (void)slAlpha:(UISlider *)s { gBtnAlpha = s.value; for (HPControl *c in self.controls) [c applyStyle]; HPSaveSettings(); }
+- (void)slDead:(UISlider *)s  { gDeadZone = s.value; HPSaveSettings(); }
+- (void)swFloat:(UISwitch *)s { gFloatStick = s.on; HPSaveSettings(); }
+- (void)swHaptic:(UISwitch *)s { gHaptic = s.on; HPSaveSettings(); }
+- (void)panelEdit  { [self showSettings:NO]; if (!gPadOn) [self setPadVisible:YES]; [self setEditing:YES]; }
+- (void)panelClose { [self showSettings:NO]; }
 
 - (UIButton *)barButton:(NSString *)t action:(SEL)a {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -562,6 +674,7 @@ static void HPTryInstall(int attempt) {
 }
 
 void HadesPadInstall(void) {
+    HPLoadSettings();
     gPad = [HPController new];
     HPHookGameController();
     dispatch_async(dispatch_get_main_queue(), ^{ HPTryInstall(0); });
