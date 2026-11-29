@@ -176,6 +176,8 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 @property (nonatomic) BOOL editing;
 @property (nonatomic, strong) UIColor *baseColor;
 - (void)endTouch;
+- (void)updateStickWithTouch:(UITouch *)t;
+- (void)resetStick;
 @end
 
 @implementation HPControl {
@@ -254,6 +256,35 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e { [self endTouch]; }
 @end
 
+// Vùng cần nổi (kiểu MOBA): chạm ở đâu trong nửa trái thì cần trái nhảy tới đó.
+@interface HPFloatZone : UIView
+@property (nonatomic, weak) HPControl *stick;
+@property (nonatomic) CGPoint restCenter;     // vị trí nghỉ (theo bố cục đã lưu)
+@end
+@implementation HPFloatZone {
+    UITouch *_active;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e {
+    if (_active || !self.stick) return;
+    _active = touches.anyObject;
+    CGPoint p = [_active locationInView:self.stick.superview];
+    self.stick.center = p;
+    self.stick.alpha = 1.0;
+    [self.stick updateStickWithTouch:_active];
+}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e {
+    if (_active && [touches containsObject:_active]) [self.stick updateStickWithTouch:_active];
+}
+- (void)finish:(NSSet<UITouch *> *)touches {
+    if (!_active || ![touches containsObject:_active]) return;
+    _active = nil;
+    [self.stick resetStick];
+    [UIView animateWithDuration:0.12 animations:^{ self.stick.center = self.restCenter; self.stick.alpha = 0.55; }];
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e { [self finish:touches]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)e { [self finish:touches]; }
+@end
+
 // Window phủ: khi TẮT chỉ nhận chạm ở nút PAD; khi BẬT nuốt mọi chạm (game không nhận).
 @interface HPWindow : UIWindow
 @property (nonatomic, weak) UIView *toggleButton;
@@ -291,6 +322,8 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
 @property (nonatomic, strong) UIButton *toggle;
 @property (nonatomic, strong) UIView *editBar;
 @property (nonatomic, strong) NSMutableArray<HPControl *> *controls;
+@property (nonatomic, strong) HPFloatZone *floatZone;
+@property (nonatomic, weak) HPControl *leftStick;
 @property (nonatomic) BOOL editing;
 @end
 
@@ -329,7 +362,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     [self add:@"VIEW" title:@"⧉" size:44 :32 color:grey button:g.buttonOptions at:CGPointMake(0.43, 0.08) round:YES];
     [self add:@"MENU" title:@"≡" size:44 :32 color:grey button:g.buttonMenu    at:CGPointMake(0.57, 0.08) round:YES];
     // Cần analog
-    [self addStick:@"LS" title:@"" size:140 stick:g.leftThumbstick  at:CGPointMake(0.13, 0.68)];
+    self.leftStick = [self addStick:@"LS" title:@"" size:140 stick:g.leftThumbstick  at:CGPointMake(0.13, 0.68)];
     [self addStick:@"RS" title:@"" size:110 stick:g.rightThumbstick at:CGPointMake(0.66, 0.82)];
     [self add:@"L3" title:@"L3" size:40 :40 color:grey button:g.leftThumbstickButton  at:CGPointMake(0.26, 0.50) round:YES];
     [self add:@"R3" title:@"R3" size:40 :40 color:grey button:g.rightThumbstickButton at:CGPointMake(0.66, 0.60) round:YES];
@@ -378,6 +411,8 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     }
     self.toggle.center = CGPointMake(trel.x * S.width, trel.y * S.height);
     self.editBar.center = CGPointMake(S.width / 2, 28);
+    self.floatZone.frame = CGRectMake(0, 0, S.width * 0.5, S.height);
+    if (self.leftStick) { self.floatZone.restCenter = self.leftStick.center; self.leftStick.alpha = 0.55; }
     PLOG(@"layout applied %.0fx%.0f", S.width, S.height);
 }
 - (void)saveLayout {
@@ -416,7 +451,9 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     _editing = editing;
     for (HPControl *c in self.controls) c.editing = editing;
     self.editBar.hidden = !editing;
-    if (!editing) [self saveLayout];
+    self.floatZone.userInteractionEnabled = !editing;
+    if (self.leftStick) self.leftStick.alpha = editing ? 1.0 : 0.55;
+    if (!editing) { [self saveLayout]; self.floatZone.restCenter = self.leftStick.center; }
 }
 - (void)resetTapped {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"HadesPadLayout2"];
@@ -452,7 +489,11 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     self.padLayer.backgroundColor = UIColor.clearColor;
     self.padLayer.hidden = YES;
     [vc.view addSubview:self.padLayer];
+    self.floatZone = [[HPFloatZone alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
+    self.floatZone.backgroundColor = UIColor.clearColor;
+    [self.padLayer addSubview:self.floatZone];   // nằm dưới mọi nút
     [self buildControls];
+    self.floatZone.stick = self.leftStick;
 
     self.toggle = [UIButton buttonWithType:UIButtonTypeCustom];
     self.toggle.frame = CGRectMake(0, 0, 66, 30);
