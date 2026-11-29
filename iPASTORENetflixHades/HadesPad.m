@@ -419,7 +419,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 }
 
 - (NSDictionary *)savedLayout {
-    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadLayout2"];
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadLayout3"];
     return [d isKindOfClass:NSDictionary.class] ? d : @{};
 }
 - (CGSize)screenSize {
@@ -475,7 +475,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     for (HPControl *c in self.controls) d[c.ident] = @[@(c.center.x / S.width), @(c.center.y / S.height)];
     d[@"TOGGLE"] = @[@(self.toggle.center.x / S.width), @(self.toggle.center.y / S.height)];
-    [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"HadesPadLayout2"];
+    [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"HadesPadLayout3"];
     PLOG(@"layout saved");
 }
 
@@ -503,14 +503,17 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     [g setTranslation:CGPointMake(0, 0) inView:self.padLayer.superview];
 }
 - (void)setEditing:(BOOL)editing {
+    BOOL wasEditing = _editing;
     _editing = editing;
     for (HPControl *c in self.controls) c.editing = editing;
     self.editBar.hidden = !editing;
     self.floatZone.userInteractionEnabled = !editing;
-    if (!editing) { [self saveLayout]; self.floatZone.restCenter = self.leftStick.center; }
+    // CHỈ lưu khi thật sự vừa thoát chế độ chỉnh bố cục.
+    // (Bản trước lưu cả lúc khởi động -> ghi đè bố cục bằng vị trí góc màn hình.)
+    if (wasEditing && !editing) { [self saveLayout]; self.floatZone.restCenter = self.leftStick.center; }
 }
 - (void)resetTapped {
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"HadesPadLayout2"];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"HadesPadLayout3"];
     [self applyLayout];
 }
 - (void)doneTapped { [self setEditing:NO]; }
