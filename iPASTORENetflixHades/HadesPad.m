@@ -214,7 +214,7 @@ typedef NS_ENUM(NSInteger, HPKind) { HPKindButton, HPKindStick };
     self.layer.borderColor = editing ? UIColor.whiteColor.CGColor : [self.baseColor colorWithAlphaComponent:0.85].CGColor;
     self.layer.borderWidth = editing ? 3 : 2;
 }
-- (void)setPressedVisual:(BOOL)p { self.alpha = p ? 1.0 : 0.85; self.transform = p ? CGAffineTransformMakeScale(0.92, 0.92) : CGAffineTransformIdentity; }
+- (void)setPressedVisual:(BOOL)p { self.alpha = p ? 1.0 : 0.85; CGAffineTransform t = { p ? 0.92 : 1.0, 0, 0, p ? 0.92 : 1.0, 0, 0 }; self.transform = t; }  // tránh link CoreGraphics
 
 - (void)updateStickWithTouch:(UITouch *)t {
     CGPoint p = [t locationInView:self];
@@ -396,7 +396,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     if (!self.editing) return;
     CGPoint t = [g translationInView:self.padLayer.superview];
     self.toggle.center = CGPointMake(self.toggle.center.x + t.x, self.toggle.center.y + t.y);
-    [g setTranslation:CGPointZero inView:self.padLayer.superview];
+    [g setTranslation:CGPointMake(0, 0) inView:self.padLayer.superview];
 }
 - (void)setEditing:(BOOL)editing {
     _editing = editing;
