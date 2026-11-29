@@ -348,31 +348,45 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 }
 
 - (NSDictionary *)savedLayout {
-    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadLayout"];
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadLayout2"];
     return [d isKindOfClass:NSDictionary.class] ? d : @{};
 }
 - (void)applyLayout {
-    CGSize S = self.padLayer.bounds.size;
+    // Luôn lấy kích thước thật của view gốc (window) — lúc mới tạo window, bounds có thể = 0
+    UIView *root = self.padLayer.superview;
+    CGSize S = root.bounds.size;
+    if (S.width < 100 || S.height < 100) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self applyLayout]; });
+        return;
+    }
+    self.padLayer.frame = root.bounds;
     NSDictionary *saved = [self savedLayout];
     for (HPControl *c in self.controls) {
         CGPoint rel = c.defaultCenter;
         NSArray *p = saved[c.ident];
-        if ([p isKindOfClass:NSArray.class] && p.count == 2) rel = CGPointMake([p[0] doubleValue], [p[1] doubleValue]);
+        if ([p isKindOfClass:NSArray.class] && p.count == 2) {
+            double x = [p[0] doubleValue], y = [p[1] doubleValue];
+            if (x > 0.01 && x < 0.99 && y > 0.01 && y < 0.99) rel = CGPointMake(x, y);
+        }
         c.center = CGPointMake(rel.x * S.width, rel.y * S.height);
     }
     NSArray *tp = saved[@"TOGGLE"];
-    if ([tp isKindOfClass:NSArray.class] && tp.count == 2)
-        self.toggle.center = CGPointMake([tp[0] doubleValue] * S.width, [tp[1] doubleValue] * S.height);
-    else
-        self.toggle.center = CGPointMake(S.width * 0.5, S.height * 0.93);
+    CGPoint trel = CGPointMake(0.5, 0.93);
+    if ([tp isKindOfClass:NSArray.class] && tp.count == 2) {
+        double x = [tp[0] doubleValue], y = [tp[1] doubleValue];
+        if (x > 0.01 && x < 0.99 && y > 0.01 && y < 0.99) trel = CGPointMake(x, y);
+    }
+    self.toggle.center = CGPointMake(trel.x * S.width, trel.y * S.height);
+    self.editBar.center = CGPointMake(S.width / 2, 28);
+    PLOG(@"layout applied %.0fx%.0f", S.width, S.height);
 }
 - (void)saveLayout {
-    CGSize S = self.padLayer.bounds.size;
-    if (S.width < 1 || S.height < 1) return;
+    CGSize S = self.padLayer.superview.bounds.size;
+    if (S.width < 100 || S.height < 100) return;
     NSMutableDictionary *d = [NSMutableDictionary dictionary];
     for (HPControl *c in self.controls) d[c.ident] = @[@(c.center.x / S.width), @(c.center.y / S.height)];
     d[@"TOGGLE"] = @[@(self.toggle.center.x / S.width), @(self.toggle.center.y / S.height)];
-    [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"HadesPadLayout"];
+    [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"HadesPadLayout2"];
     PLOG(@"layout saved");
 }
 
@@ -405,7 +419,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     if (!editing) [self saveLayout];
 }
 - (void)resetTapped {
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"HadesPadLayout"];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"HadesPadLayout2"];
     [self applyLayout];
 }
 - (void)doneTapped { [self setEditing:NO]; }
@@ -482,8 +496,6 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 - (void)relayout {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!self.editing) [self applyLayout];
-        CGSize S = self.padLayer.bounds.size;
-        self.editBar.center = CGPointMake(S.width / 2, 28);
     });
 }
 @end
