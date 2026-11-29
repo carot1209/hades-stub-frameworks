@@ -133,6 +133,8 @@ static float gBtnAlpha   = 0.75f;  // Độ đậm nút
 static float gDeadZone   = 0.12f;  // Vùng chết cần analog
 static BOOL  gFloatStick = YES;    // Cần trái nổi (MOBA)
 static BOOL  gHaptic     = YES;    // Rung khi bấm
+static BOOL  gShowRStick = YES;    // Hiện cần phải
+static BOOL  gShowDpad   = YES;    // Hiện D-pad
 static void HPLoadSettings(void) {
     NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"HadesPadSettings"];
     if (![d isKindOfClass:NSDictionary.class]) return;
@@ -141,10 +143,12 @@ static void HPLoadSettings(void) {
     if (d[@"dead"])   gDeadZone   = [d[@"dead"] floatValue];
     if (d[@"float"])  gFloatStick = [d[@"float"] boolValue];
     if (d[@"haptic"]) gHaptic     = [d[@"haptic"] boolValue];
+    if (d[@"rstick"]) gShowRStick = [d[@"rstick"] boolValue];
+    if (d[@"dpad"])   gShowDpad   = [d[@"dpad"] boolValue];
 }
 static void HPSaveSettings(void) {
     [[NSUserDefaults standardUserDefaults] setObject:@{ @"scale": @(gBtnScale), @"alpha": @(gBtnAlpha), @"dead": @(gDeadZone),
-                                                        @"float": @(gFloatStick), @"haptic": @(gHaptic) } forKey:@"HadesPadSettings"];
+                                                        @"float": @(gFloatStick), @"haptic": @(gHaptic), @"rstick": @(gShowRStick), @"dpad": @(gShowDpad) } forKey:@"HadesPadSettings"];
 }
 static BOOL gPadOn = NO;
 static IMP gOrigControllers = NULL;
@@ -424,6 +428,15 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     if (S.height > S.width) S = CGSizeMake(S.height, S.width);   // Hades luôn nằm ngang
     return S;
 }
+- (void)applyVisibility {
+    NSSet *rs = [NSSet setWithObjects:@"RS", nil];
+    NSSet *dp = [NSSet setWithObjects:@"DU", @"DD", @"DL", @"DR", nil];
+    for (HPControl *c in self.controls) {
+        BOOL hide = ([rs containsObject:c.ident] && !gShowRStick) || ([dp containsObject:c.ident] && !gShowDpad);
+        if (hide) [c endTouch];
+        c.hidden = hide;
+    }
+}
 - (void)applyLayout {
     // Không tin bounds của view (lúc mới tạo có thể = 0): ép khung theo kích thước màn hình ngang
     CGSize S = [self screenSize];
@@ -453,6 +466,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     self.floatZone.frame = CGRectMake(0, 0, S.width * 0.5, S.height);
     if (self.leftStick) self.floatZone.restCenter = self.leftStick.center;
     for (HPControl *c in self.controls) [c applyStyle];
+    [self applyVisibility];
     PLOG(@"layout applied %.0fx%.0f", S.width, S.height);
 }
 - (void)saveLayout {
@@ -467,6 +481,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 
 - (void)setPadVisible:(BOOL)on {
     HPSetConnected(on);
+    if (on && !self.editing) [self applyLayout];   // xếp lại nút theo bố cục đã lưu mỗi lần hiện
     self.padLayer.hidden = !on;
     [self.toggle setTitle:(on ? @"PAD ✓" : @"PAD") forState:UIControlStateNormal];
     self.toggle.backgroundColor = on ? [HPRGB(96, 187, 70) colorWithAlphaComponent:0.75] : [UIColor colorWithWhite:0 alpha:0.45];
@@ -527,7 +542,7 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 }
 - (void)buildSettingsPanel {
     UIView *root = self.padLayer.superview;
-    self.settingsPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 380, 372)];
+    self.settingsPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 380, 452)];
     self.settingsPanel.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.93];
     self.settingsPanel.layer.cornerRadius = 14;
     self.settingsPanel.hidden = YES;
@@ -543,6 +558,8 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
     [self panelSlider:@"Vùng chết cần" value:gDeadZone min:0.0 max:0.4  y:&y action:@selector(slDead:)];
     [self panelSwitch:@"Cần trái nổi (kiểu MOBA)" on:gFloatStick y:&y action:@selector(swFloat:)];
     [self panelSwitch:@"Rung khi bấm" on:gHaptic y:&y action:@selector(swHaptic:)];
+    [self panelSwitch:@"Hiện cần phải" on:gShowRStick y:&y action:@selector(swRStick:)];
+    [self panelSwitch:@"Hiện D-pad" on:gShowDpad y:&y action:@selector(swDpad:)];
     y += 4;
     CGFloat w = (self.settingsPanel.bounds.size.width - 16 * 2 - 10 * 2) / 3;
     UIButton *b1 = [self barButton:@"Chỉnh bố cục" action:@selector(panelEdit)];
@@ -570,6 +587,8 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 - (void)slDead:(UISlider *)s  { gDeadZone = s.value; HPSaveSettings(); }
 - (void)swFloat:(UISwitch *)s { gFloatStick = s.on; HPSaveSettings(); }
 - (void)swHaptic:(UISwitch *)s { gHaptic = s.on; HPSaveSettings(); }
+- (void)swRStick:(UISwitch *)s { gShowRStick = s.on; HPSaveSettings(); [self applyVisibility]; }
+- (void)swDpad:(UISwitch *)s { gShowDpad = s.on; HPSaveSettings(); [self applyVisibility]; }
 - (void)panelEdit  { [self showSettings:NO]; if (!gPadOn) [self setPadVisible:YES]; [self setEditing:YES]; }
 - (void)panelClose { [self showSettings:NO]; }
 
@@ -642,6 +661,8 @@ static UIColor *HPRGB(int r, int g, int b) { return [UIColor colorWithRed:r/255.
 
     [self setPadVisible:NO];
     dispatch_async(dispatch_get_main_queue(), ^{ [self relayout]; });
+    for (double t = 0.5; t < 8; t *= 2)   // lúc mới mở game kích thước màn hình có thể chưa ổn định
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self relayout]; });
     CADisplayLink *dl = [CADisplayLink displayLinkWithTarget:self selector:@selector(syncDpad)];
     [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     PLOG(@"overlay installed");
